@@ -1,0 +1,4 @@
+// Command to compile in Windows using MSYS MINGW64.
+g++ main.cpp -o app.exe `wx-config --cxxflags --libs`
+
+// Run the app using the app.exe output
