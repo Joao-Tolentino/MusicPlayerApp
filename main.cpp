@@ -1,9 +1,12 @@
 #include <iostream>
 #include <vector>
+#include <algorithm>
+#include <random>
 #include <wx/wx.h>
 #include <wx/filedlg.h>
 #include <wx/filename.h>
 #include <wx/dir.h>
+
 // Library for cross platform audio playing
 #define MINIAUDIO_IMPLEMENTATION
 #include "miniaudio.h"
@@ -100,6 +103,15 @@ public:
 
 
 private:
+    // Comparison helper
+    std::string ToLower(std::string str)
+    {
+        std::transform(str.begin(), str.end(), str.begin(),
+            [](unsigned char c){ return std::tolower(c); });
+        return str;
+    }
+
+    // Define behaviour for the folder selection
     void OnBrowse(wxCommandEvent&)
     {
         wxDirDialog dialog(this, "Select Music Folder");
@@ -115,7 +127,7 @@ private:
 
             wxDir dir(folder);
             wxString filename;
-            bool cont = dir.GetFirst(&filename, "*.wav", wxDIR_FILES);
+            bool cont = dir.GetFirst(&filename, "*.mp3", wxDIR_FILES);
 
             while (cont)
             {
@@ -128,12 +140,25 @@ private:
 
             if (!playlist.empty())
             {
+                std::random_device rd;
+                std::mt19937 g(rd());
+                std::shuffle(playlist.begin(), playlist.end(), g);
+
+                // Rebuild file list to match shuffled order
+                fileList->Clear();
+                for (const auto& path : playlist)
+                {
+                    wxFileName fn(path);
+                    fileList->Append(fn.GetFullName());
+                }
+
                 currentIndex = 0;
                 UpdateNextLabel();
             }
         }
     }
 
+    // Play the audio file
     void PlayCurrent()
     {
         if (playlist.empty() || currentIndex < 0)
@@ -164,6 +189,61 @@ private:
         fileList->SetSelection(currentIndex);  // highlight current
     }
 
+    // Allow for song name and "index" name search
+    void Search(const std::string& name)
+    {
+        if (playlist.empty())
+            return;
+
+        std::string searchName = ToLower(name);
+
+        std::vector<std::string> matches;
+        std::vector<int> matchIndices;
+
+        // Find all matches
+        for (size_t i = 0; i < playlist.size(); ++i)
+        {
+            wxFileName fn(playlist[i]);
+            std::string fileName = ToLower(std::string(fn.GetFullName().mb_str()));
+
+            if (fileName.find(searchName) != std::string::npos)
+            {
+                matches.push_back(playlist[i]);
+                matchIndices.push_back(i);
+            }
+        }
+
+        if (matches.empty())
+            return;
+
+        // Remove matches from original positions
+        // (important to avoid duplicates)
+        for (int i = matchIndices.size() - 1; i >= 0; --i)
+        {
+            playlist.erase(playlist.begin() + matchIndices[i]);
+        }
+
+        // Insert matches after currentIndex
+        int insertPos = currentIndex + 1;
+
+        playlist.insert(playlist.begin() + insertPos,
+                        matches.begin(),
+                        matches.end());
+
+        // Refresh GUI list
+        fileList->Clear();
+        for (const auto& path : playlist)
+        {
+            wxFileName fn(path);
+            fileList->Append(fn.GetFullName());
+        }
+
+        // Play first match
+        currentIndex = insertPos;
+        PlayCurrent();
+    }
+
+    // Define behaviour for the next/previous buttons
     void OnNext(wxCommandEvent&)
     {
         if (playlist.empty()) return;
@@ -183,6 +263,7 @@ private:
         PlayCurrent();
     }
 
+    // Update the display for the next audio file 
     void UpdateNextLabel()
     {
         if (playlist.empty())
@@ -196,7 +277,8 @@ private:
         wxFileName fn(playlist[nextIndex]);
         nextLabel->SetLabel("Next: " + fn.GetFullName());
     }
-
+    
+    // Controls the looping behaviour, is always set
     void OnTimer(wxTimerEvent&)
     {
         if (!isPlaying || playlist.empty() || !soundLoaded)
@@ -211,6 +293,7 @@ private:
         }
     }
 
+    // Define the behaviour for the start/stop button
     void OnStartStop(wxCommandEvent&)
     {
         if (playlist.empty()) return;
@@ -237,6 +320,7 @@ private:
         }
     }
 
+    // Define the exit 
     void OnClose(wxCloseEvent& event)
     {
         // Stop and clean up the audio playing
